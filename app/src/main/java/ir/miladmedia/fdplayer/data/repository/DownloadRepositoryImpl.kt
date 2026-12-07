@@ -23,7 +23,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.sync.Semaphore
-import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.sync.withPermit
 import kotlinx.coroutines.withContext
 import okhttp3.OkHttpClient
 import okhttp3.Request
@@ -103,9 +103,9 @@ class DownloadRepositoryImpl @Inject constructor(
                 val semaphore = Semaphore(3)
                 coroutineScope {
                     candidatePages.take(MAX_SUBPAGE_CRAWL + 1).map { subUrl ->
-                        async {
-                            semaphore.withLock {
-                                val subHtml = fetchHtml(subUrl) ?: return@withLock
+                        async<Unit> {
+                            semaphore.withPermit {
+                                val subHtml = fetchHtml(subUrl) ?: return@withPermit
                                 val subDoc = Jsoup.parse(subHtml, subUrl)
                                 val subItems = linkedMapOf<String, DownloadableAudio>()
                                 collectAudioFromDocument(subDoc, subHtml, subItems)
