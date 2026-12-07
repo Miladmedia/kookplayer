@@ -1,0 +1,106 @@
+name: Build Android APK
+
+on:
+  push:
+    branches: ["**"]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: build-apk-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build:
+    name: Assemble debug + release APK
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Set up JDK 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+
+      - name: Set up Gradle
+        uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: "8.7"
+          cache-read-only: false
+
+      # ubuntu-latest runners ship with the Android SDK preinstalled.
+      # We only accept licenses and add the platform/build-tools we need.
+      - name: Install SDK platform & build tools
+        env:
+          ANDROID_HOME: /usr/local/lib/android/sdk
+          ANDROID_SDK_ROOT: /usr/local/lib/android/sdk
+        run: |
+          set -e
+          SDKMANAGER="$(find "$ANDROID_HOME" -maxdepth 5 -name sdkmanager -type f 2>/dev/null | sort -r | head -n 1)"
+          if [ -z "$SDKMANAGER" ]; then
+            echo "sdkmanager not found under $ANDROID_HOME"; exit 1
+          fi
+          echo "Using sdkmanager: $SDKMANAGER"
+          echo "$ANDROID_HOME/platform-tools" >> "$GITHUB_PATH"
+          yes | "$SDKMANAGER" --licenses > /dev/null 2>&1 || true
+          "$SDKMANAGER" --install "platform-tools" "platforms;android-34" "build-tools;34.0.0"
+          echo "sdk.dir=$ANDROID_HOME" > local.properties
+          cat local.properties
+
+      # Generates a throwaway release keystore so the release APK is signed
+      # and installable. Override with repo secrets for a stable key.
+      - name: Generate release keystore
+        run: |
+          set -e
+          mkdir -p keystore
+          keytool -genkeypair -v \
+            -keystore keystore/kookplayer-release.jks \
+            -alias kookplayer \
+            -keyalg RSA -keysize 2048 -validity 10000 \
+            -storepass "${{ secrets.KEYSTORE_PASSWORD || 'kookplayer' }}" \
+            -keypass "${{ secrets.KEY_PASSWORD || 'kookplayer' }}" \
+            -dname "CN=MiladMedia, OU=Kook Player, O=MiladMedia, L=Tehran, C=IR"
+          echo "RELEASE_KEYSTORE_PATH=$PWD/keystore/kookplayer-release.jks" >> "$GITHUB_ENV"
+          echo "RELEASE_KEYSTORE_PASSWORD=${{ secrets.KEYSTORE_PASSWORD || 'kookplayer' }}" >> "$GITHUB_ENV"
+          echo "RELEASE_KEY_ALIAS=kookplayer" >> "$GITHUB_ENV"
+          echo "RELEASE_KEY_PASSWORD=${{ secrets.KEY_PASSWORD || 'kookplayer' }}" >> "$GITHUB_ENV"
+
+      - name: Build debug + release APKs
+        run: gradle --no-daemon assembleDebug assembleRelease --stacktrace --warning-mode summary
+
+      - name: Collect APKs
+        run: |
+          set -e
+          mkdir -p out
+          DBG=$(find app/build/outputs/apk/debug -name "*.apk" | head -n 1)
+          REL=$(find app/build/outputs/apk/release -name "*.apk" | head -n 1)
+          if [ -z "$DBG" ]; then echo "No debug APK produced"; exit 1; fi
+          cp "$DBG" "out/Kook-Player-v1.1.0-debug.apk"
+          if [ -n "$REL" ]; then cp "$REL" "out/Kook-Player-v1.1.0-release.apk"; fi
+          ls -lh out
+
+      - name: Upload APK artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: Kook-Player-v1.1.0
+          path: out/*.apk
+          if-no-files-found: error
+          retention-days: 30
+
+      - name: Upload build reports on failure
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: build-reports
+          path: |
+            app/build/reports/**
+            app/build/outputs/logs/**
+          if-no-files-found: ignore
+          retention-days: 7
