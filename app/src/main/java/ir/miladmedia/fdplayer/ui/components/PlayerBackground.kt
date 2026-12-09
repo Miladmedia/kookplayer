@@ -19,7 +19,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
-import androidx.compose.runtime.withInfiniteAnimationFrameMillis
+import androidx.compose.runtime.withFrameMillis
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.blur
 import androidx.compose.ui.geometry.Offset
@@ -142,7 +142,7 @@ private fun ForestRoadBackdrop(
     LaunchedEffect(isPlaying, micAmplitude) {
         var lastMs = 0L
         while (true) {
-            withInfiniteAnimationFrameMillis { frameMs ->
+            withFrameMillis { frameMs ->
                 if (lastMs == 0L) lastMs = frameMs
                 val dt = ((frameMs - lastMs) / 1000f).coerceIn(0f, 0.05f)
                 lastMs = frameMs
