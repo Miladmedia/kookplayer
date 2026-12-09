@@ -82,14 +82,14 @@ jobs:
           DBG=$(find app/build/outputs/apk/debug -name "*.apk" | head -n 1)
           REL=$(find app/build/outputs/apk/release -name "*.apk" | head -n 1)
           if [ -z "$DBG" ]; then echo "No debug APK produced"; exit 1; fi
-          cp "$DBG" "out/Kook-Player-v1.1.0-debug.apk"
-          if [ -n "$REL" ]; then cp "$REL" "out/Kook-Player-v1.1.0-release.apk"; fi
+          cp "$DBG" "out/Kook-Player-v1.2.0-debug.apk"
+          if [ -n "$REL" ]; then cp "$REL" "out/Kook-Player-v1.2.0-release.apk"; fi
           ls -lh out
 
       - name: Upload APK artifacts
         uses: actions/upload-artifact@v4
         with:
-          name: Kook-Player-v1.1.0
+          name: Kook-Player-v1.2.0
           path: out/*.apk
           if-no-files-found: error
           retention-days: 30
