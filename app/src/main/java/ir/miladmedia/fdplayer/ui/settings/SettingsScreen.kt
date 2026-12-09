@@ -51,6 +51,7 @@ import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Slider
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
@@ -201,6 +202,7 @@ fun SettingsScreen(
                     )
                     val eqOptions = listOf(
                         EqualizerPresetOption.NORMAL to stringResource(R.string.eq_normal),
+                        EqualizerPresetOption.DOLBY_ATMOS to stringResource(R.string.eq_dolby_atmos),
                         EqualizerPresetOption.BASS_BOOST to stringResource(R.string.eq_bass_boost),
                         EqualizerPresetOption.POP to stringResource(R.string.eq_pop),
                         EqualizerPresetOption.ROCK to stringResource(R.string.eq_rock),
@@ -309,6 +311,7 @@ fun SettingsScreen(
                     )
 
                     val bgOptions = listOf(
+                        PlayerBackgroundStyle.FOREST_ROAD to stringResource(R.string.bg_style_forest_road),
                         PlayerBackgroundStyle.LAVA_LAMP to stringResource(R.string.bg_style_lava_lamp),
                         PlayerBackgroundStyle.STATIC_ALBUM_ART to stringResource(R.string.bg_style_static_art),
                         PlayerBackgroundStyle.STATIC_GRADIENT to stringResource(R.string.bg_style_static_gradient),
@@ -468,55 +471,10 @@ fun SettingsScreen(
             }
         }
 
-        // 6. Support, Guide & Diagnostics Log
+        // 6. Support & Compact Error Log Button
         item {
             GlassCard(cornerRadius = 22.dp, contentPadding = 16.dp) {
                 Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                    SectionHeader(
-                        icon = Icons.Rounded.BugReport,
-                        title = stringResource(R.string.log_section)
-                    )
-                    Text(
-                        text = stringResource(R.string.log_desc),
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                    Row(
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                        modifier = Modifier.fillMaxWidth()
-                    ) {
-                        FilledTonalButton(
-                            onClick = { viewModel.openLogDialog() },
-                            modifier = Modifier.weight(1f)
-                        ) {
-                            Text(stringResource(R.string.log_view))
-                        }
-                        FilledTonalButton(
-                            onClick = {
-                                viewModel.prepareLogForSharing { text ->
-                                    if (text.isBlank()) {
-                                        viewModel.openLogDialog()
-                                    } else {
-                                        val send = Intent(Intent.ACTION_SEND).apply {
-                                            type = "text/plain"
-                                            putExtra(Intent.EXTRA_SUBJECT, "Kook Player log")
-                                            putExtra(Intent.EXTRA_TEXT, text)
-                                        }
-                                        context.startActivity(
-                                            Intent.createChooser(
-                                                send,
-                                                context.getString(R.string.log_share_chooser)
-                                            )
-                                        )
-                                    }
-                                }
-                            },
-                            modifier = Modifier.weight(1f)
-                        ) {
-                            Text(stringResource(R.string.log_share))
-                        }
-                    }
-
                     Row(
                         horizontalArrangement = Arrangement.spacedBy(8.dp),
                         modifier = Modifier.fillMaxWidth()
@@ -544,8 +502,20 @@ fun SettingsScreen(
                         horizontalArrangement = Arrangement.SpaceBetween,
                         verticalAlignment = Alignment.CenterVertically
                     ) {
-                        TextButton(onClick = { viewModel.clearLog() }) {
-                            Text(stringResource(R.string.log_clear))
+                        OutlinedButton(
+                            onClick = { viewModel.openLogDialog() },
+                            contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp)
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.BugReport,
+                                contentDescription = null,
+                                modifier = Modifier.size(16.dp)
+                            )
+                            Spacer(modifier = Modifier.width(6.dp))
+                            Text(
+                                text = stringResource(R.string.log_view),
+                                style = MaterialTheme.typography.labelMedium
+                            )
                         }
                         Text(
                             text = stringResource(R.string.version_label, BuildConfig.VERSION_NAME),
@@ -621,8 +591,36 @@ fun SettingsScreen(
                 }
             },
             confirmButton = {
-                TextButton(onClick = { viewModel.closeLogDialog() }) {
-                    Text(stringResource(R.string.got_it))
+                Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                    TextButton(
+                        onClick = {
+                            viewModel.prepareLogForSharing { text ->
+                                if (text.isNotBlank()) {
+                                    val send = Intent(Intent.ACTION_SEND).apply {
+                                        type = "text/plain"
+                                        putExtra(Intent.EXTRA_SUBJECT, "Kook Player log")
+                                        putExtra(Intent.EXTRA_TEXT, text)
+                                    }
+                                    context.startActivity(
+                                        Intent.createChooser(
+                                            send,
+                                            context.getString(R.string.log_share_chooser)
+                                        )
+                                    )
+                                }
+                            }
+                        }
+                    ) {
+                        Text(stringResource(R.string.log_share))
+                    }
+                    TextButton(onClick = { viewModel.closeLogDialog() }) {
+                        Text(stringResource(R.string.got_it))
+                    }
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { viewModel.clearLog() }) {
+                    Text(stringResource(R.string.log_clear))
                 }
             }
         )

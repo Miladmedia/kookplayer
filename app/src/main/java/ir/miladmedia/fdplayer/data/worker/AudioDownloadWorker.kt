@@ -13,6 +13,8 @@ import dagger.assisted.AssistedInject
 import ir.miladmedia.fdplayer.domain.model.DownloadStatus
 import ir.miladmedia.fdplayer.domain.repository.AudioRepository
 import ir.miladmedia.fdplayer.domain.repository.DownloadRepository
+import kotlinx.coroutines.flow.first
+import kotlin.math.abs
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import java.io.File
@@ -47,6 +49,25 @@ class AudioDownloadWorker @AssistedInject constructor(
                 }
                 val body = response.body ?: throw IllegalStateException("Empty body")
                 val totalBytes = body.contentLength()
+
+                val libraryTracks = audioRepository.observeTracks().first()
+                val targetBase = safeFileName.substringBeforeLast('.').lowercase()
+                    .replace(Regex("[^a-z0-9\u0600-\u06FF]+"), "")
+                val alreadyExists = libraryTracks.any { track ->
+                    val libBase = track.displayName.substringBeforeLast('.').lowercase()
+                        .replace(Regex("[^a-z0-9\u0600-\u06FF]+"), "")
+                    val nameMatch = libBase == targetBase && targetBase.isNotBlank()
+                    val sizeMatch = if (totalBytes > 0L && track.sizeBytes > 0L) {
+                        abs(track.sizeBytes - totalBytes) <= 2048L
+                    } else {
+                        true
+                    }
+                    nameMatch && sizeMatch
+                }
+                if (alreadyExists) {
+                    downloadRepository.updateItemState(itemId, 1f, DownloadStatus.DUPLICATE)
+                    return Result.success()
+                }
                 val mimeType = resolveMimeType(safeFileName, response.header("Content-Type"))
 
                 saveToDownloadsAppFolder(

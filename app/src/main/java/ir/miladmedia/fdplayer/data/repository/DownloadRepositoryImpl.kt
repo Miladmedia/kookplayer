@@ -12,6 +12,8 @@ import dagger.hilt.android.qualifiers.ApplicationContext
 import ir.miladmedia.fdplayer.data.worker.AudioDownloadWorker
 import ir.miladmedia.fdplayer.domain.model.DownloadStatus
 import ir.miladmedia.fdplayer.domain.model.DownloadableAudio
+import ir.miladmedia.fdplayer.domain.model.Track
+import ir.miladmedia.fdplayer.domain.repository.AudioRepository
 import ir.miladmedia.fdplayer.domain.repository.DownloadRepository
 import ir.miladmedia.fdplayer.util.AppLog
 import kotlinx.coroutines.Dispatchers
@@ -21,6 +23,7 @@ import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.sync.Semaphore
 import kotlinx.coroutines.sync.withPermit
@@ -40,7 +43,8 @@ import javax.inject.Singleton
 @Singleton
 class DownloadRepositoryImpl @Inject constructor(
     @ApplicationContext private val context: Context,
-    private val okHttpClient: OkHttpClient
+    private val okHttpClient: OkHttpClient,
+    private val audioRepository: AudioRepository
 ) : DownloadRepository {
 
     private val _downloads = MutableStateFlow<List<DownloadableAudio>>(emptyList())
@@ -152,8 +156,9 @@ class DownloadRepositoryImpl @Inject constructor(
                 matched.ifEmpty { allExtracted }
             }
 
-            _downloads.value = finalResults
-            Result.success(finalResults)
+            val enriched = enrichWithLibraryDuplicateCheck(finalResults)
+            _downloads.value = enriched
+            Result.success(enriched)
         } catch (e: Exception) {
             AppLog.e("DownloadRepo", "extractAudioLinks failed", e)
             Result.failure(e)
@@ -281,6 +286,7 @@ class DownloadRepositoryImpl @Inject constructor(
     }
 
     override fun enqueueDownload(item: DownloadableAudio) {
+        if (item.isDuplicateInLibrary || item.status == DownloadStatus.DUPLICATE) return
         val workRequest = OneTimeWorkRequestBuilder<AudioDownloadWorker>()
             .setConstraints(
                 Constraints.Builder()
@@ -304,8 +310,10 @@ class DownloadRepositoryImpl @Inject constructor(
     }
 
     override fun enqueueAll(items: List<DownloadableAudio>) {
-        items.filter { it.status == DownloadStatus.IDLE || it.status == DownloadStatus.FAILED }
-            .forEach { enqueueDownload(it) }
+        items.filter {
+            !it.isDuplicateInLibrary &&
+                (it.status == DownloadStatus.IDLE || it.status == DownloadStatus.FAILED)
+        }.forEach { enqueueDownload(it) }
     }
 
     override fun updateItemState(
@@ -323,6 +331,72 @@ class DownloadRepositoryImpl @Inject constructor(
                 }
             }
         }
+    }
+
+    private suspend fun enrichWithLibraryDuplicateCheck(
+        items: List<DownloadableAudio>
+    ): List<DownloadableAudio> = coroutineScope {
+        if (items.isEmpty()) return@coroutineScope items
+        val libraryTracks = audioRepository.observeTracks().first().ifEmpty {
+            audioRepository.refreshTracks()
+        }
+        val semaphore = Semaphore(4)
+        items.map { item ->
+            async {
+                semaphore.withPermit {
+                    val remoteSize = fetchContentLength(item.url)
+                    val isDup = isMatchInLibrary(item.fileName, remoteSize, libraryTracks)
+                    item.copy(
+                        sizeBytes = remoteSize,
+                        isDuplicateInLibrary = isDup,
+                        status = if (isDup) DownloadStatus.DUPLICATE else item.status
+                    )
+                }
+            }
+        }.awaitAll()
+    }
+
+    private fun fetchContentLength(url: String): Long {
+        return try {
+            val req = Request.Builder()
+                .url(url)
+                .head()
+                .header("User-Agent", "Mozilla/5.0 (Android; KookPlayer/1.1.0)")
+                .build()
+            okHttpClient.newCall(req).execute().use { resp ->
+                if (!resp.isSuccessful) return -1L
+                resp.header("Content-Length")?.toLongOrNull() ?: -1L
+            }
+        } catch (_: Throwable) {
+            -1L
+        }
+    }
+
+    private fun isMatchInLibrary(
+        fileName: String,
+        remoteSize: Long,
+        libraryTracks: List<Track>
+    ): Boolean {
+        if (libraryTracks.isEmpty()) return false
+        val normTarget = normalizeAudioFileName(fileName)
+        if (normTarget.isBlank()) return false
+        return libraryTracks.any { track ->
+            val normLib = normalizeAudioFileName(track.displayName)
+            val nameMatches = normLib == normTarget
+            val sizeMatches = when {
+                remoteSize > 0L && track.sizeBytes > 0L ->
+                    kotlin.math.abs(track.sizeBytes - remoteSize) <= 2048L
+                else -> true
+            }
+            nameMatches && sizeMatches
+        }
+    }
+
+    private fun normalizeAudioFileName(name: String): String {
+        val base = name.substringBeforeLast('.').lowercase()
+            .replace(Regex("[^a-z0-9\u0600-\u06FF]+"), "")
+        val ext = name.substringAfterLast('.', "").lowercase()
+        return if (ext.isNotBlank()) "$base.$ext" else base
     }
 
     private fun isDirectAudioUrl(url: String): Boolean {

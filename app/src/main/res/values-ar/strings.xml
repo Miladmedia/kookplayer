@@ -186,4 +186,13 @@
     <string name="notif_bt_connected_text">متصل بـ %1$s</string>
     <string name="widget_description">أداة التحكم بتشغيل كوك بلاير</string>
     <string name="milad_media_footer">ميلاد ميديا</string>
+    <string name="already_in_library">موجود في المكتبة (مكرر)</string>
+    <string name="bg_style_forest_road">طريق الغابة (متفاعل مع الإيقاع)</string>
+    <string name="eq_dolby_atmos">دولبي أتموس (Dolby Atmos)</string>
+    <string name="playback_chain_title">سلسلة التشغيل</string>
+    <string name="playback_chain_desc">رتّب قوائم التشغيل لتعمل بالتتابع تلقائياً. اسحب المقبض لإعادة الترتيب.</string>
+    <string name="add_to_chain">إضافة للسلسلة</string>
+    <string name="play_chain">تشغيل السلسلة</string>
+    <string name="empty_chain">لا توجد قوائم في السلسلة. أضف قائمة تشغيل للبدء.</string>
+    <string name="chain_step_label">%1$d. %2$s</string>
 </resources>

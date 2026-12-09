@@ -43,7 +43,7 @@ data class PlayerUiState(
     val micRhythmEnabled: Boolean = false,
     val showMicConsentDialog: Boolean = false,
     val showFirstTimeTip: Boolean = false,
-    val backgroundStyle: PlayerBackgroundStyle = PlayerBackgroundStyle.LAVA_LAMP,
+    val backgroundStyle: PlayerBackgroundStyle = PlayerBackgroundStyle.FOREST_ROAD,
     val customBackgroundImageUri: String? = null,
     val equalizerPresetIndex: Int = 0,
     val audioBoostLevel: Int = 0,

@@ -18,6 +18,7 @@ import ir.miladmedia.fdplayer.domain.model.RepeatModeOption
 import ir.miladmedia.fdplayer.domain.model.Track
 import ir.miladmedia.fdplayer.domain.repository.AudioRepository
 import ir.miladmedia.fdplayer.domain.repository.PlaybackController
+import ir.miladmedia.fdplayer.domain.repository.PlaylistRepository
 import ir.miladmedia.fdplayer.domain.repository.SettingsRepository
 import ir.miladmedia.fdplayer.util.AppLog
 import ir.miladmedia.fdplayer.widget.KookPlayerWidgetProvider
@@ -42,6 +43,7 @@ class ExoPlaybackManager @Inject constructor(
     @ApplicationContext private val context: Context,
     private val resumeStore: PlaybackResumeStore,
     private val audioRepository: AudioRepository,
+    private val playlistRepository: PlaylistRepository,
     private val settingsRepository: SettingsRepository,
     private val audioEffectsManager: AudioEffectsManager
 ) : PlaybackController {
@@ -49,12 +51,12 @@ class ExoPlaybackManager @Inject constructor(
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
     private var positionTickerJob: Job? = null
 
-    /** Throttles resume-snapshot writes while playback is running. */
     private var lastResumeSaveAt = 0L
-    /** False until a real queue has been handed to the player. */
     private var hasQueue = false
-    /** True while a saved session is being rebuilt, to avoid overwriting it with zeros. */
     private var isRestoring = false
+
+    private var activeChainIds: List<Long> = emptyList()
+    private var activeChainIndex: Int = -1
 
     private val _playbackState = MutableStateFlow(PlaybackState())
     override val playbackState: StateFlow<PlaybackState> = _playbackState.asStateFlow()
@@ -109,6 +111,9 @@ class ExoPlaybackManager @Inject constructor(
             override fun onPlaybackStateChanged(playbackState: Int) {
                 AppLog.d(TAG, "onPlaybackStateChanged=${playerStateName(playbackState)}")
                 syncPositionSnapshot()
+                if (playbackState == Player.STATE_ENDED) {
+                    advancePlaylistChainIfNeeded()
+                }
             }
 
             override fun onPlayerErrorChanged(error: PlaybackException?) {
@@ -147,7 +152,6 @@ class ExoPlaybackManager @Inject constructor(
             }
         })
 
-        // Keep Equalizer & LoudnessEnhancer synced with user preferences
         scope.launch {
             settingsRepository.observePreferences()
                 .map { Triple(it.equalizerPresetIndex, it.audioBoostLevel, it.audioQualityEnhanceEnabled) }
@@ -157,7 +161,6 @@ class ExoPlaybackManager @Inject constructor(
                 }
         }
 
-        // Any entry point (launcher, notification, Bluetooth) gets the previous session back.
         scope.launch {
             try {
                 val tracks = audioRepository.refreshTracks()
@@ -169,6 +172,53 @@ class ExoPlaybackManager @Inject constructor(
     }
 
     override fun playTracks(tracks: List<Track>, startIndex: Int, shuffle: Boolean) {
+        activeChainIds = emptyList()
+        activeChainIndex = -1
+        playTracksInternal(tracks, startIndex, shuffle)
+    }
+
+    override fun playPlaylistChain(playlistIds: List<Long>, startChainIndex: Int) {
+        if (playlistIds.isEmpty()) return
+        val safeChainIdx = startChainIndex.coerceIn(0, playlistIds.lastIndex)
+        activeChainIds = playlistIds
+        activeChainIndex = safeChainIdx
+        scope.launch {
+            playChainAt(safeChainIdx)
+        }
+    }
+
+    private suspend fun playChainAt(chainIdx: Int) {
+        var idx = chainIdx
+        while (idx in activeChainIds.indices) {
+            val playlistId = activeChainIds[idx]
+            val playlist = playlistRepository.getPlaylistById(playlistId)
+            val tracks = if (playlist != null && playlist.trackIds.isNotEmpty()) {
+                audioRepository.getTracksByIds(playlist.trackIds)
+            } else {
+                emptyList()
+            }
+            if (tracks.isNotEmpty()) {
+                activeChainIndex = idx
+                playTracksInternal(tracks, startIndex = 0, shuffle = false)
+                return
+            }
+            idx++
+        }
+        activeChainIds = emptyList()
+        activeChainIndex = -1
+    }
+
+    private fun advancePlaylistChainIfNeeded() {
+        val nextIdx = activeChainIndex + 1
+        if (activeChainIds.isNotEmpty() && nextIdx in activeChainIds.indices) {
+            AppLog.i(TAG, "Advancing playback chain to index=$nextIdx")
+            scope.launch {
+                playChainAt(nextIdx)
+            }
+        }
+    }
+
+    private fun playTracksInternal(tracks: List<Track>, startIndex: Int, shuffle: Boolean) {
         if (tracks.isEmpty()) return
 
         val safeIndex = startIndex.coerceIn(0, tracks.lastIndex)
@@ -226,7 +276,6 @@ class ExoPlaybackManager @Inject constructor(
         } else if (player.mediaItemCount > 0) {
             playOrResumeCurrent()
         } else {
-            // If widget pressed play with empty queue, try restoring or playing library
             scope.launch {
                 val tracks = audioRepository.refreshTracks()
                 if (tracks.isNotEmpty()) {
@@ -250,6 +299,8 @@ class ExoPlaybackManager @Inject constructor(
     override fun skipNext() {
         if (player.hasNextMediaItem()) {
             player.seekToNextMediaItem()
+        } else if (activeChainIds.isNotEmpty() && activeChainIndex + 1 in activeChainIds.indices) {
+            advancePlaylistChainIfNeeded()
         } else if (player.mediaItemCount > 1) {
             player.seekTo(0, 0L)
         }
@@ -379,20 +430,22 @@ class ExoPlaybackManager @Inject constructor(
         val extras = Bundle().apply {
             putString(EXTRA_TRACK_URI, contentUri)
         }
+        val artworkTarget = Uri.parse(albumArtUri ?: contentUri)
+        val metaBuilder = MediaMetadata.Builder()
+            .setTitle(title)
+            .setArtist(artist)
+            .setAlbumTitle(album)
+            .setArtworkUri(artworkTarget)
+            .setIsPlayable(true)
+            .setMediaType(MediaMetadata.MEDIA_TYPE_MUSIC)
+            .setExtras(extras)
+        if (durationMs > 0L) {
+            metaBuilder.setDurationMs(durationMs)
+        }
         return MediaItem.Builder()
             .setMediaId(id.toString())
             .setUri(Uri.parse(contentUri))
-            .setMediaMetadata(
-                MediaMetadata.Builder()
-                    .setTitle(title)
-                    .setArtist(artist)
-                    .setAlbumTitle(album)
-                    .setArtworkUri(albumArtUri?.let(Uri::parse))
-                    .setIsPlayable(true)
-                    .setMediaType(MediaMetadata.MEDIA_TYPE_MUSIC)
-                    .setExtras(extras)
-                    .build()
-            )
+            .setMediaMetadata(metaBuilder.build())
             .build()
     }
 

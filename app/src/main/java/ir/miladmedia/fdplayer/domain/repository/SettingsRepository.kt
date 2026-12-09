@@ -20,4 +20,5 @@ interface SettingsRepository {
     suspend fun setEqualizerPresetIndex(index: Int)
     suspend fun setAudioBoostLevel(level: Int)
     suspend fun setAudioQualityEnhanceEnabled(enabled: Boolean)
+    suspend fun setPlaybackChainIds(ids: List<Long>)
 }

@@ -157,7 +157,8 @@ fun PlayerScreen(
         state.backgroundStyle
     }
 
-    val isImageBackdrop = effectiveBgStyle == PlayerBackgroundStyle.STATIC_ALBUM_ART ||
+    val isImageBackdrop = effectiveBgStyle == PlayerBackgroundStyle.FOREST_ROAD ||
+        effectiveBgStyle == PlayerBackgroundStyle.STATIC_ALBUM_ART ||
         (effectiveBgStyle == PlayerBackgroundStyle.CUSTOM_IMAGE && !state.customBackgroundImageUri.isNullOrBlank())
 
     val primaryText = if (isImageBackdrop) Color.White else MaterialTheme.colorScheme.onBackground
@@ -571,6 +572,7 @@ fun PlayerScreen(
     // Background Style Picker Dialog
     if (showBgPicker) {
         val bgOptions = listOf(
+            PlayerBackgroundStyle.FOREST_ROAD to stringResource(R.string.bg_style_forest_road),
             PlayerBackgroundStyle.LAVA_LAMP to stringResource(R.string.bg_style_lava_lamp),
             PlayerBackgroundStyle.STATIC_ALBUM_ART to stringResource(R.string.bg_style_static_art),
             PlayerBackgroundStyle.STATIC_GRADIENT to stringResource(R.string.bg_style_static_gradient),
@@ -621,6 +623,7 @@ fun PlayerScreen(
     if (showEqDialog) {
         val eqOptions = listOf(
             EqualizerPresetOption.NORMAL to stringResource(R.string.eq_normal),
+            EqualizerPresetOption.DOLBY_ATMOS to stringResource(R.string.eq_dolby_atmos),
             EqualizerPresetOption.BASS_BOOST to stringResource(R.string.eq_bass_boost),
             EqualizerPresetOption.POP to stringResource(R.string.eq_pop),
             EqualizerPresetOption.ROCK to stringResource(R.string.eq_rock),

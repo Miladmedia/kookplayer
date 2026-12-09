@@ -6,6 +6,7 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
@@ -26,6 +27,9 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.Bluetooth
+import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material.icons.rounded.DragHandle
+import androidx.compose.material.icons.rounded.QueueMusic
 import androidx.compose.material.icons.rounded.Delete
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material3.AlertDialog
@@ -49,12 +53,17 @@ import androidx.compose.material3.TimePicker
 import androidx.compose.material3.rememberTimePickerState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.zIndex
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
@@ -76,6 +85,7 @@ fun PlaylistsScreen(
     val state by viewModel.uiState.collectAsStateWithLifecycle()
     var showCreatePlaylistDialog by remember { mutableStateOf(false) }
     var showAddRuleDialog by remember { mutableStateOf(false) }
+    var showAddToChainDialog by remember { mutableStateOf(false) }
 
     val btPermissionLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.RequestPermission()
@@ -161,6 +171,61 @@ fun PlaylistsScreen(
                     }
                 }
             }
+        }
+
+        // Playback Chain Section (زنجیره پخش)
+        item {
+            Spacer(modifier = Modifier.height(6.dp))
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Icon(
+                        imageVector = Icons.Rounded.QueueMusic,
+                        contentDescription = null,
+                        tint = MaterialTheme.colorScheme.secondary
+                    )
+                    Spacer(modifier = Modifier.width(6.dp))
+                    Text(
+                        text = stringResource(R.string.playback_chain_title),
+                        style = MaterialTheme.typography.titleLarge,
+                        color = MaterialTheme.colorScheme.onBackground
+                    )
+                }
+
+                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    FilledTonalButton(
+                        onClick = { showAddToChainDialog = true },
+                        enabled = state.playlists.isNotEmpty()
+                    ) {
+                        Icon(Icons.Rounded.Add, contentDescription = null)
+                        Spacer(modifier = Modifier.width(4.dp))
+                        Text(stringResource(R.string.add_to_chain))
+                    }
+                    if (state.chainPlaylists.isNotEmpty()) {
+                        Button(
+                            onClick = {
+                                viewModel.playChain()
+                                onNavigateToPlayer()
+                            }
+                        ) {
+                            Icon(Icons.Rounded.PlayArrow, contentDescription = null)
+                            Spacer(modifier = Modifier.width(4.dp))
+                            Text(stringResource(R.string.play_chain))
+                        }
+                    }
+                }
+            }
+        }
+
+        item {
+            PlaybackChainCard(
+                chainPlaylists = state.chainPlaylists,
+                onReorder = { newOrder -> viewModel.setPlaybackChainOrder(newOrder.map { it.id }) },
+                onRemove = { playlistId -> viewModel.removePlaylistFromChain(playlistId) }
+            )
         }
 
         // Bluetooth Autoplay Section
@@ -339,6 +404,60 @@ fun PlaylistsScreen(
             onSave = { rule ->
                 viewModel.saveBluetoothRule(rule)
                 showAddRuleDialog = false
+            }
+        )
+    }
+
+    if (showAddToChainDialog) {
+        val chainIds = state.chainPlaylists.map { it.id }.toSet()
+        val available = state.playlists.filter { it.id !in chainIds }
+        AlertDialog(
+            onDismissRequest = { showAddToChainDialog = false },
+            title = { Text(stringResource(R.string.add_to_chain)) },
+            text = {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .verticalScroll(rememberScrollState()),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    if (available.isEmpty()) {
+                        Text(
+                            text = stringResource(R.string.empty_chain),
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    } else {
+                        available.forEach { pl ->
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clickable {
+                                        viewModel.addPlaylistToChain(pl.id)
+                                        showAddToChainDialog = false
+                                    }
+                                    .padding(vertical = 8.dp, horizontal = 4.dp),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Text(
+                                    text = pl.name,
+                                    style = MaterialTheme.typography.titleMedium
+                                )
+                                Text(
+                                    text = stringResource(R.string.songs_count, pl.trackIds.size),
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            }
+                        }
+                    }
+                }
+            },
+            confirmButton = {
+                TextButton(onClick = { showAddToChainDialog = false }) {
+                    Text(stringResource(R.string.close))
+                }
             }
         )
     }
@@ -647,5 +766,126 @@ private fun AddBluetoothRuleDialog(
             },
             text = { TimePicker(state = pickerState) }
         )
+    }
+}
+
+
+@Composable
+private fun PlaybackChainCard(
+    chainPlaylists: List<Playlist>,
+    onReorder: (List<Playlist>) -> Unit,
+    onRemove: (Long) -> Unit
+) {
+    var localChain by remember(chainPlaylists) { mutableStateOf(chainPlaylists) }
+    var draggedId by remember { mutableStateOf<Long?>(null) }
+    var dragOffsetY by remember { mutableFloatStateOf(0f) }
+    val itemHeightPx = with(LocalDensity.current) { 56.dp.toPx() }
+
+    GlassCard(cornerRadius = 20.dp, contentPadding = 14.dp) {
+        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Text(
+                text = stringResource(R.string.playback_chain_desc),
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+
+            if (localChain.isEmpty()) {
+                Text(
+                    text = stringResource(R.string.empty_chain),
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            } else {
+                localChain.forEachIndexed { index, playlist ->
+                    val isDragging = draggedId == playlist.id
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .zIndex(if (isDragging) 1f else 0f)
+                            .graphicsLayer {
+                                translationY = if (isDragging) dragOffsetY else 0f
+                                scaleX = if (isDragging) 1.02f else 1f
+                                scaleY = if (isDragging) 1.02f else 1f
+                            }
+                            .background(
+                                color = if (isDragging) {
+                                    MaterialTheme.colorScheme.secondary.copy(alpha = 0.16f)
+                                } else {
+                                    MaterialTheme.colorScheme.surface.copy(alpha = 0.35f)
+                                },
+                                shape = RoundedCornerShape(14.dp)
+                            )
+                            .padding(horizontal = 10.dp, vertical = 8.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.DragHandle,
+                            contentDescription = null,
+                            tint = MaterialTheme.colorScheme.secondary,
+                            modifier = Modifier
+                                .padding(end = 8.dp)
+                                .pointerInput(localChain.size, playlist.id) {
+                                    detectDragGestures(
+                                        onDragStart = {
+                                            draggedId = playlist.id
+                                            dragOffsetY = 0f
+                                        },
+                                        onDragEnd = {
+                                            draggedId = null
+                                            dragOffsetY = 0f
+                                            onReorder(localChain)
+                                        },
+                                        onDragCancel = {
+                                            draggedId = null
+                                            dragOffsetY = 0f
+                                            localChain = chainPlaylists
+                                        },
+                                        onDrag = { change, dragAmount ->
+                                            change.consume()
+                                            dragOffsetY += dragAmount.y
+                                            val curIdx = localChain.indexOfFirst { it.id == playlist.id }
+                                            if (curIdx >= 0) {
+                                                if (dragOffsetY > itemHeightPx * 0.55f && curIdx < localChain.lastIndex) {
+                                                    val mutable = localChain.toMutableList()
+                                                    val item = mutable.removeAt(curIdx)
+                                                    mutable.add(curIdx + 1, item)
+                                                    localChain = mutable
+                                                    dragOffsetY -= itemHeightPx
+                                                } else if (dragOffsetY < -itemHeightPx * 0.55f && curIdx > 0) {
+                                                    val mutable = localChain.toMutableList()
+                                                    val item = mutable.removeAt(curIdx)
+                                                    mutable.add(curIdx - 1, item)
+                                                    localChain = mutable
+                                                    dragOffsetY += itemHeightPx
+                                                }
+                                            }
+                                        }
+                                    )
+                                }
+                        )
+
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = stringResource(R.string.chain_step_label, index + 1, playlist.name),
+                                style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold)
+                            )
+                            Text(
+                                text = stringResource(R.string.songs_count, playlist.trackIds.size),
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+
+                        IconButton(onClick = { onRemove(playlist.id) }) {
+                            Icon(
+                                imageVector = Icons.Rounded.Close,
+                                contentDescription = stringResource(R.string.delete),
+                                tint = MaterialTheme.colorScheme.tertiary
+                            )
+                        }
+                    }
+                }
+            }
+        }
     }
 }

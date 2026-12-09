@@ -21,6 +21,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 import javax.inject.Inject
@@ -36,6 +37,7 @@ data class PlaylistsUiState(
     val rules: List<BluetoothRule> = emptyList(),
     val pairedDevices: List<PairedBtDevice> = emptyList(),
     val hasBluetoothPermission: Boolean = false,
+    val chainPlaylists: List<Playlist> = emptyList(),
     val persistentBluetoothEnabled: Boolean = false,
     val showFirstTimeTip: Boolean = false
 )
@@ -67,13 +69,18 @@ class PlaylistsViewModel @Inject constructor(
         showTip
     ) { flows ->
         @Suppress("UNCHECKED_CAST")
+        val playlistsList = flows[0] as List<Playlist>
+        val prefs = flows[5] as UserPreferences
+        val playlistMap = playlistsList.associateBy { it.id }
+        val resolvedChain = prefs.playbackChainIds.mapNotNull { playlistMap[it] }
         PlaylistsUiState(
-            playlists = flows[0] as List<Playlist>,
+            playlists = playlistsList,
             allTracks = flows[1] as List<Track>,
             rules = flows[2] as List<BluetoothRule>,
             pairedDevices = flows[3] as List<PairedBtDevice>,
             hasBluetoothPermission = flows[4] as Boolean,
-            persistentBluetoothEnabled = (flows[5] as UserPreferences).persistentBluetoothEnabled,
+            chainPlaylists = resolvedChain,
+            persistentBluetoothEnabled = prefs.persistentBluetoothEnabled,
             showFirstTimeTip = flows[6] as Boolean
         )
     }.stateIn(
@@ -125,6 +132,52 @@ class PlaylistsViewModel @Inject constructor(
     fun deletePlaylist(id: Long) {
         viewModelScope.launch {
             playlistRepository.deletePlaylist(id)
+            val current = settingsRepository.observePreferences().first().playbackChainIds
+            if (id in current) {
+                settingsRepository.setPlaybackChainIds(current.filterNot { it == id })
+            }
+        }
+    }
+
+    fun addPlaylistToChain(playlistId: Long) {
+        viewModelScope.launch {
+            val current = settingsRepository.observePreferences().first().playbackChainIds
+            if (playlistId !in current) {
+                settingsRepository.setPlaybackChainIds(current + playlistId)
+            }
+        }
+    }
+
+    fun removePlaylistFromChain(playlistId: Long) {
+        viewModelScope.launch {
+            val current = settingsRepository.observePreferences().first().playbackChainIds
+            settingsRepository.setPlaybackChainIds(current.filterNot { it == playlistId })
+        }
+    }
+
+    fun setPlaybackChainOrder(ids: List<Long>) {
+        viewModelScope.launch {
+            settingsRepository.setPlaybackChainIds(ids)
+        }
+    }
+
+    fun moveChainItem(fromIndex: Int, toIndex: Int) {
+        viewModelScope.launch {
+            val current = settingsRepository.observePreferences().first().playbackChainIds.toMutableList()
+            if (fromIndex in current.indices && toIndex in current.indices && fromIndex != toIndex) {
+                val moved = current.removeAt(fromIndex)
+                current.add(toIndex, moved)
+                settingsRepository.setPlaybackChainIds(current)
+            }
+        }
+    }
+
+    fun playChain() {
+        viewModelScope.launch {
+            val ids = uiState.value.chainPlaylists.map { it.id }
+            if (ids.isNotEmpty()) {
+                playbackController.playPlaylistChain(ids, startChainIndex = 0)
+            }
         }
     }
 

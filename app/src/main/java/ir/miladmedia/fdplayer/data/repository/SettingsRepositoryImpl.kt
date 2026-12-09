@@ -39,10 +39,17 @@ class SettingsRepositoryImpl @Inject constructor(
         val EQUALIZER_PRESET = intPreferencesKey("equalizer_preset")
         val AUDIO_BOOST_LEVEL = intPreferencesKey("audio_boost_level")
         val AUDIO_QUALITY_ENHANCE = booleanPreferencesKey("audio_quality_enhance")
+        val PLAYBACK_CHAIN_IDS = stringPreferencesKey("playback_chain_ids")
     }
 
     override fun observePreferences(): Flow<UserPreferences> {
         return context.settingsDataStore.data.map { prefs ->
+            val chainRaw = prefs[Keys.PLAYBACK_CHAIN_IDS].orEmpty()
+            val chainIds = if (chainRaw.isBlank()) {
+                emptyList()
+            } else {
+                chainRaw.split(",").mapNotNull { it.trim().toLongOrNull() }
+            }
             UserPreferences(
                 themeMode = AppThemeMode.fromKey(prefs[Keys.THEME_MODE]),
                 customPaletteIndex = (prefs[Keys.CUSTOM_PALETTE_INDEX] ?: 0).coerceIn(0, 7),
@@ -53,9 +60,10 @@ class SettingsRepositoryImpl @Inject constructor(
                 customBackgroundImageUri = prefs[Keys.CUSTOM_BG_IMAGE_URI],
                 persistentBluetoothEnabled = prefs[Keys.PERSISTENT_BT_ENABLED] ?: false,
                 ignoredFolders = prefs[Keys.IGNORED_FOLDERS] ?: emptySet(),
-                equalizerPresetIndex = (prefs[Keys.EQUALIZER_PRESET] ?: 0).coerceIn(0, 6),
+                equalizerPresetIndex = (prefs[Keys.EQUALIZER_PRESET] ?: 0).coerceIn(0, 7),
                 audioBoostLevel = (prefs[Keys.AUDIO_BOOST_LEVEL] ?: 0).coerceIn(0, 100),
-                audioQualityEnhanceEnabled = prefs[Keys.AUDIO_QUALITY_ENHANCE] ?: false
+                audioQualityEnhanceEnabled = prefs[Keys.AUDIO_QUALITY_ENHANCE] ?: false,
+                playbackChainIds = chainIds
             )
         }
     }
@@ -118,7 +126,7 @@ class SettingsRepositoryImpl @Inject constructor(
     }
 
     override suspend fun setEqualizerPresetIndex(index: Int) {
-        context.settingsDataStore.edit { it[Keys.EQUALIZER_PRESET] = index.coerceIn(0, 6) }
+        context.settingsDataStore.edit { it[Keys.EQUALIZER_PRESET] = index.coerceIn(0, 7) }
     }
 
     override suspend fun setAudioBoostLevel(level: Int) {
@@ -127,5 +135,11 @@ class SettingsRepositoryImpl @Inject constructor(
 
     override suspend fun setAudioQualityEnhanceEnabled(enabled: Boolean) {
         context.settingsDataStore.edit { it[Keys.AUDIO_QUALITY_ENHANCE] = enabled }
+    }
+
+    override suspend fun setPlaybackChainIds(ids: List<Long>) {
+        context.settingsDataStore.edit {
+            it[Keys.PLAYBACK_CHAIN_IDS] = ids.distinct().joinToString(",")
+        }
     }
 }

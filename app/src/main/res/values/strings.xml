@@ -186,4 +186,13 @@
     <string name="notif_bt_connected_text">متصل به %1$s</string>
     <string name="widget_description">ویجت کنترل پخش موسیقی کوک پلیر</string>
     <string name="milad_media_footer">میلاد مدیا</string>
+    <string name="already_in_library">در کتابخانه موجود است (تکراری)</string>
+    <string name="bg_style_forest_road">جاده جنگلی (هماهنگ با ریتم)</string>
+    <string name="eq_dolby_atmos">دالبی اتموس (Dolby Atmos)</string>
+    <string name="playback_chain_title">زنجیره پخش</string>
+    <string name="playback_chain_desc">لیست‌های پخش را به ترتیب بچینید تا بلافاصله پشت سر هم پخش شوند. با کشیدن دستگیره ترتیب را تغییر دهید.</string>
+    <string name="add_to_chain">افزودن به زنجیره</string>
+    <string name="play_chain">پخش زنجیره</string>
+    <string name="empty_chain">زنجیره‌ای تنظیم نشده است. یک لیست پخش اضافه کنید.</string>
+    <string name="chain_step_label">%1$d. %2$s</string>
 </resources>

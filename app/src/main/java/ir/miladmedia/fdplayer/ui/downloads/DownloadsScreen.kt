@@ -272,6 +272,20 @@ fun DownloadsScreen(
                             Spacer(modifier = Modifier.width(8.dp))
 
                             when (item.status) {
+                                DownloadStatus.DUPLICATE -> {
+                                    Surface(
+                                        color = MaterialTheme.colorScheme.secondary.copy(alpha = 0.16f),
+                                        shape = RoundedCornerShape(8.dp)
+                                    ) {
+                                        Text(
+                                            text = stringResource(R.string.already_in_library),
+                                            style = MaterialTheme.typography.labelSmall,
+                                            color = MaterialTheme.colorScheme.secondary,
+                                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
+                                        )
+                                    }
+                                }
+
                                 DownloadStatus.COMPLETED -> {
                                     Icon(
                                         imageVector = Icons.Rounded.CheckCircle,

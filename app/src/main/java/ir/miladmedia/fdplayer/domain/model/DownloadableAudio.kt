@@ -4,7 +4,8 @@ enum class DownloadStatus {
     IDLE,
     DOWNLOADING,
     COMPLETED,
-    FAILED
+    FAILED,
+    DUPLICATE
 }
 
 data class DownloadableAudio(
@@ -14,6 +15,8 @@ data class DownloadableAudio(
     val title: String,
     val description: String? = null,
     val formatBadge: String = "",
+    val sizeBytes: Long = -1L,
+    val isDuplicateInLibrary: Boolean = false,
     val progress: Float = 0f,
     val status: DownloadStatus = DownloadStatus.IDLE,
     val errorMessage: String? = null

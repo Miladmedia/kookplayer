@@ -43,7 +43,7 @@ class AudioRepositoryImpl @Inject constructor(
             return@withContext emptyList()
         }
 
-        val result = mutableListOf<Track>()
+        val candidates = mutableListOf<Track>()
         val collection = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
             MediaStore.Audio.Media.getContentUri(MediaStore.VOLUME_EXTERNAL)
         } else {
@@ -58,6 +58,7 @@ class AudioRepositoryImpl @Inject constructor(
             add(MediaStore.Audio.Media.DISPLAY_NAME)
             add(MediaStore.Audio.Media.ALBUM_ID)
             add(MediaStore.Audio.Media.ALBUM)
+            add(MediaStore.Audio.Media.SIZE)
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
                 add(MediaStore.Audio.Media.RELATIVE_PATH)
             } else {
@@ -66,7 +67,6 @@ class AudioRepositoryImpl @Inject constructor(
             }
         }.toTypedArray()
 
-        // Music files only, strictly longer than 1 minute (60,000 ms)
         val selection = buildString {
             append("${MediaStore.Audio.Media.IS_MUSIC} != 0")
             append(" AND ${MediaStore.Audio.Media.DURATION} > $MIN_MUSIC_DURATION_MS")
@@ -91,6 +91,7 @@ class AudioRepositoryImpl @Inject constructor(
             val displayNameCol = cursor.getColumnIndexOrThrow(MediaStore.Audio.Media.DISPLAY_NAME)
             val albumIdCol = cursor.getColumnIndexOrThrow(MediaStore.Audio.Media.ALBUM_ID)
             val albumCol = cursor.getColumnIndex(MediaStore.Audio.Media.ALBUM)
+            val sizeCol = cursor.getColumnIndex(MediaStore.Audio.Media.SIZE)
             val pathCol = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
                 cursor.getColumnIndex(MediaStore.Audio.Media.RELATIVE_PATH)
             } else {
@@ -107,6 +108,7 @@ class AudioRepositoryImpl @Inject constructor(
 
                 val displayName = cursor.getString(displayNameCol)?.trim().orEmpty()
                 val albumId = cursor.getLong(albumIdCol)
+                val sizeBytes = if (sizeCol >= 0) cursor.getLong(sizeCol).coerceAtLeast(0L) else 0L
                 val albumName = if (albumCol >= 0) {
                     cursor.getString(albumCol)?.trim().orEmpty()
                 } else {
@@ -120,7 +122,6 @@ class AudioRepositoryImpl @Inject constructor(
                     rawPath.substringBeforeLast('/', "")
                 }
 
-                // Skip default phone photo & video directories
                 if (isPhotoOrVideoFolder(relativePath)) continue
 
                 val resolvedTitle = rawTitle.ifBlank {
@@ -146,7 +147,7 @@ class AudioRepositoryImpl @Inject constructor(
                     null
                 }
 
-                result.add(
+                candidates.add(
                     Track(
                         id = id,
                         title = resolvedTitle,
@@ -157,21 +158,79 @@ class AudioRepositoryImpl @Inject constructor(
                         contentUri = contentUri,
                         albumArtUri = albumArtUri,
                         displayName = displayName,
-                        relativePath = relativePath
+                        relativePath = relativePath,
+                        sizeBytes = sizeBytes
                     )
                 )
             }
         }
 
-        _rawTracks.value = result
+        val deduplicated = deduplicateTracks(candidates)
+        _rawTracks.value = deduplicated
         val ignored = settingsRepository.observePreferences().first().ignoredFolders
-        filterIgnoredFolders(result, ignored)
+        filterIgnoredFolders(deduplicated, ignored)
     }
 
     override suspend fun getTracksByIds(ids: List<Long>): List<Track> {
         val current = _rawTracks.value.ifEmpty { refreshTracks() }
         val byId = current.associateBy { it.id }
         return ids.mapNotNull { byId[it] }
+    }
+
+    private fun deduplicateTracks(tracks: List<Track>): List<Track> {
+        val seenByMeta = HashMap<String, Track>(tracks.size)
+        val seenByFileAndSize = HashSet<String>(tracks.size)
+        val result = ArrayList<Track>(tracks.size)
+
+        for (track in tracks) {
+            val normTitle = normalizeText(track.title)
+            val normArtist = normalizeText(track.artist)
+            val durationBucket = track.durationMs / 2000L
+            val metaKey = "$normTitle|$normArtist|$durationBucket"
+
+            val normFile = normalizeFileName(track.displayName)
+            val fileSizeKey = if (track.sizeBytes > 0L && normFile.isNotBlank()) {
+                "$normFile|${track.sizeBytes}"
+            } else {
+                null
+            }
+
+            if (fileSizeKey != null && !seenByFileAndSize.add(fileSizeKey)) {
+                continue
+            }
+            val existing = seenByMeta[metaKey]
+            if (existing != null) {
+                // Keep existing unless the new one is strictly better (has artwork & existing doesn't)
+                if (existing.albumArtUri == null && track.albumArtUri != null) {
+                    val idx = result.indexOf(existing)
+                    if (idx >= 0) {
+                        result[idx] = track
+                        seenByMeta[metaKey] = track
+                    }
+                }
+                continue
+            }
+            seenByMeta[metaKey] = track
+            result.add(track)
+        }
+        return result
+    }
+
+    private fun normalizeText(input: String): String {
+        return input.lowercase()
+            .replace('ي', 'ی')
+            .replace('ك', 'ک')
+            .replace(Regex("""\s*\(\d+\)\s*$"""), "")
+            .replace(Regex("""\s+"""), " ")
+            .trim()
+    }
+
+    private fun normalizeFileName(name: String): String {
+        val base = name.substringBeforeLast('.').lowercase()
+            .replace(Regex("""\s*\(\d+\)\s*$"""), "")
+            .trim()
+        val ext = name.substringAfterLast('.', "").lowercase()
+        return if (ext.isNotBlank()) "$base.$ext" else base
     }
 
     private fun filterIgnoredFolders(tracks: List<Track>, ignoredFolders: Set<String>): List<Track> {

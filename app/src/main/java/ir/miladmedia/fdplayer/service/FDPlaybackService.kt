@@ -70,11 +70,36 @@ class FDPlaybackService : MediaSessionService() {
                 }
             }
 
+            val sessionCallback = object : MediaSession.Callback {
+                override fun onConnect(
+                    session: MediaSession,
+                    controller: MediaSession.ControllerInfo
+                ): MediaSession.ConnectionResult {
+                    val base = super.onConnect(session, controller)
+                    val playerCommands = base.availablePlayerCommands.buildUpon()
+                        .add(Player.COMMAND_PLAY_PAUSE)
+                        .add(Player.COMMAND_STOP)
+                        .add(Player.COMMAND_SEEK_IN_CURRENT_MEDIA_ITEM)
+                        .add(Player.COMMAND_SEEK_TO_PREVIOUS_MEDIA_ITEM)
+                        .add(Player.COMMAND_SEEK_TO_NEXT_MEDIA_ITEM)
+                        .add(Player.COMMAND_SEEK_TO_PREVIOUS)
+                        .add(Player.COMMAND_SEEK_TO_NEXT)
+                        .add(Player.COMMAND_GET_CURRENT_MEDIA_ITEM)
+                        .add(Player.COMMAND_GET_METADATA)
+                        .build()
+                    return MediaSession.ConnectionResult.AcceptedResultBuilder(session)
+                        .setAvailableSessionCommands(base.availableSessionCommands)
+                        .setAvailablePlayerCommands(playerCommands)
+                        .build()
+                }
+            }
+
             mediaSession = MediaSession.Builder(this, playbackManager.player)
                 .setSessionActivity(sessionActivityIntent)
                 .setBitmapLoader(customBitmapLoader)
+                .setCallback(sessionCallback)
                 .build()
-            AppLog.d(TAG, "media session created with custom artwork loader")
+            AppLog.d(TAG, "media session created with custom artwork loader & controls")
         } catch (e: Throwable) {
             AppLog.e(TAG, "Failed to create media session", e)
             stopSelf()
@@ -82,7 +107,6 @@ class FDPlaybackService : MediaSessionService() {
     }
 
     private fun loadArtworkBitmapSafely(uri: Uri): Bitmap {
-        // 1. Try direct content stream (works on <= Android 9 or when albumart URI is accessible)
         try {
             contentResolver.openInputStream(uri)?.use { stream ->
                 BitmapFactory.decodeStream(stream)?.let { return it }
@@ -90,19 +114,22 @@ class FDPlaybackService : MediaSessionService() {
         } catch (_: Throwable) {
         }
 
-        // 2. Fallback to current track's contentUri via loadThumbnail (Android 10+) or MediaMetadataRetriever
         val trackUriStr = playbackManager.playbackState.value.currentTrack?.contentUri
-        if (!trackUriStr.isNullOrBlank()) {
-            val trackUri = Uri.parse(trackUriStr)
+        val candidateUris = listOfNotNull(
+            trackUriStr?.let(Uri::parse),
+            uri
+        ).distinct()
+
+        for (candidate in candidateUris) {
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
                 try {
-                    return contentResolver.loadThumbnail(trackUri, Size(512, 512), null)
+                    return contentResolver.loadThumbnail(candidate, Size(512, 512), null)
                 } catch (_: Throwable) {
                 }
             }
             val retriever = MediaMetadataRetriever()
             try {
-                retriever.setDataSource(this, trackUri)
+                retriever.setDataSource(this, candidate)
                 val embedded = retriever.embeddedPicture
                 if (embedded != null) {
                     BitmapFactory.decodeByteArray(embedded, 0, embedded.size)?.let { return it }
@@ -116,7 +143,6 @@ class FDPlaybackService : MediaSessionService() {
             }
         }
 
-        // 3. Final fallback: app icon bitmap so notification always has a valid image
         return BitmapFactory.decodeResource(resources, R.drawable.ic_stat_player)
             ?: Bitmap.createBitmap(128, 128, Bitmap.Config.ARGB_8888)
     }

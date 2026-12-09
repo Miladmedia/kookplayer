@@ -186,4 +186,13 @@ Version 1.0</string>
     <string name="notif_bt_connected_text">Connected to %1$s</string>
     <string name="widget_description">Kook Player music playback widget</string>
     <string name="milad_media_footer">Milad Media</string>
+    <string name="already_in_library">Already in library (Duplicate)</string>
+    <string name="bg_style_forest_road">Forest Road (Rhythm Reactive)</string>
+    <string name="eq_dolby_atmos">Dolby Atmos</string>
+    <string name="playback_chain_title">Playback Chain</string>
+    <string name="playback_chain_desc">Chain playlists to play back-to-back automatically. Drag the handle to reorder.</string>
+    <string name="add_to_chain">Add to Chain</string>
+    <string name="play_chain">Play Chain</string>
+    <string name="empty_chain">No playlists in chain. Add a playlist to begin.</string>
+    <string name="chain_step_label">%1$d. %2$s</string>
 </resources>

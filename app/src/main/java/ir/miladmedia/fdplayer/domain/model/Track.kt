@@ -10,7 +10,8 @@ data class Track(
     val contentUri: String,
     val albumArtUri: String?,
     val displayName: String,
-    val relativePath: String = ""
+    val relativePath: String = "",
+    val sizeBytes: Long = 0L
 ) {
     /** Human-readable folder name, e.g. "Music/Rock" -> "Rock". */
     val folderName: String

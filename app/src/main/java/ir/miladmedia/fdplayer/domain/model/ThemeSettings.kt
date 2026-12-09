@@ -13,6 +13,7 @@ enum class AppThemeMode(val key: String) {
 }
 
 enum class PlayerBackgroundStyle(val key: String) {
+    FOREST_ROAD("forest_road"),
     LAVA_LAMP("lava_lamp"),
     STATIC_ALBUM_ART("static_album_art"),
     STATIC_GRADIENT("static_gradient"),
@@ -23,18 +24,19 @@ enum class PlayerBackgroundStyle(val key: String) {
 
     companion object {
         fun fromKey(key: String?): PlayerBackgroundStyle =
-            entries.find { it.key == key } ?: LAVA_LAMP
+            entries.find { it.key == key } ?: FOREST_ROAD
     }
 }
 
 enum class EqualizerPresetOption(val index: Int) {
     NORMAL(0),
-    BASS_BOOST(1),
-    POP(2),
-    ROCK(3),
-    CLASSICAL(4),
-    VOCAL(5),
-    CLARITY(6);
+    DOLBY_ATMOS(1),
+    BASS_BOOST(2),
+    POP(3),
+    ROCK(4),
+    CLASSICAL(5),
+    VOCAL(6),
+    CLARITY(7);
 
     companion object {
         fun fromIndex(index: Int): EqualizerPresetOption =
@@ -69,11 +71,12 @@ data class UserPreferences(
     val micRhythmConsentGranted: Boolean = false,
     val micRhythmEnabled: Boolean = false,
     val languageTag: String = "fa",
-    val playerBackgroundStyle: PlayerBackgroundStyle = PlayerBackgroundStyle.LAVA_LAMP,
+    val playerBackgroundStyle: PlayerBackgroundStyle = PlayerBackgroundStyle.FOREST_ROAD,
     val customBackgroundImageUri: String? = null,
     val persistentBluetoothEnabled: Boolean = false,
     val ignoredFolders: Set<String> = emptySet(),
     val equalizerPresetIndex: Int = 0,
     val audioBoostLevel: Int = 0,
-    val audioQualityEnhanceEnabled: Boolean = false
+    val audioQualityEnhanceEnabled: Boolean = false,
+    val playbackChainIds: List<Long> = emptyList()
 )
